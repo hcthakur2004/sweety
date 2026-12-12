@@ -1,0 +1,27 @@
+{
+  "name": "sweety",
+  "version": "1.0.0",
+  "directories": {
+    "test": "tests"
+  },
+  "scripts": {
+    "test": "node --env-file-if-exists=.env --test",
+    "dev": "concurrently -k \"npm:server\" \"npm:client\"",
+    "server": "node --env-file-if-exists=.env server/index.js",
+    "client": "vite client",
+    "build": "vite build client",
+    "start": "npm run server",
+    "db:setup": "node --env-file-if-exists=.env server/setup.js",
+    "seed": "node --env-file-if-exists=.env server/seed.js"
+  },
+  "type": "module",
+  "private": true,
+  "dependencies": {
+    "bcrypt": "^6.0.0",
+    "express": "^5.3.0",
+    "jsonwebtoken": "^9.0.3",
+    "pg": "^8.23.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  }
+}
