@@ -134,7 +134,7 @@ function ReadingForm({ date, today, editing, selectedSlot, defaultSlot, onSave, 
         <label>Time slot<select key={editing?.slot ?? selectedSlot ?? defaultSlot} name="slot" defaultValue={editing?.slot ?? selectedSlot ?? defaultSlot}>
           {slots.map((label, i) => <option key={label} value={i}>{label}</option>)}
         </select></label>
-        <label>Glucose value<span className="input-unit"><input ref={formRef} name="value" type="number" inputMode="numeric" required min="40" max="600" step="1" placeholder="e.g. 110" defaultValue={editing?.value} /><span className="input-suffix" aria-hidden="true">mg/dl</span></span></label>
+        <label>Glucose value<span className="input-unit"><input ref={formRef} name="value" aria-describedby="glucose-unit" type="number" inputMode="numeric" required min="40" max="600" step="1" placeholder="e.g. 110" defaultValue={editing?.value} /><span className="input-suffix" id="glucose-unit" aria-hidden="true">mg/dl</span></span></label>
         {error && <p role="alert" className="feedback error">{error}</p>}
         <button className="primary">{!editing && !busy && <Plus size={17} aria-hidden="true" />}{busy ? 'Saving…' : editing ? 'Save changes' : 'Save reading'}</button>
         {editing && <button type="button" className="text-button" onClick={onCancel}>Cancel edit</button>}

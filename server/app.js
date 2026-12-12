@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { isDate, reportRanges, todayIn } from './dates.js';
 import { slots } from '../shared/slots.js';
 
-const readingColumns = 'id, reading_date::text AS date, slot, value';
+const readingColumns = "id, to_char(reading_date, 'YYYY-MM-DD') AS date, slot, value";
 
 function readingError({ date, slot, value }, today) {
   if (value === undefined || value === null || value === '') return 'Please enter a glucose value.';
@@ -33,7 +33,7 @@ function summarize(rows, [start, end]) {
   }
   return {
     start, end, highest, lowest, count: values.length,
-    average: values.length ? Number((total / values.length).toFixed(1)) : null,
+    average: values.length ? Math.round((total * 10) / values.length) / 10 : null,
   };
 }
 
@@ -44,7 +44,10 @@ export function createApp({ pool, secret, timeZone = 'Asia/Kolkata' }) {
   const app = express();
   const api = express.Router();
   app.disable('x-powered-by');
-  app.use('/api', express.json({ limit: '10kb' }), api);
+  app.use('/api', (_req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    next();
+  }, express.json({ limit: '10kb' }), api);
 
   api.post('/auth/register', async (req, res) => {
     const body = req.body ?? {};
@@ -153,9 +156,10 @@ export function createApp({ pool, secret, timeZone = 'Asia/Kolkata' }) {
   });
 
   api.get('/reports', async (req, res) => {
-    const date = req.query.date ?? today();
+    const currentDate = today();
+    const date = req.query.date ?? currentDate;
     if (!isDate(date)) return res.status(400).json({ error: 'Please enter a valid date.' });
-    if (date > today()) return res.status(400).json({ error: 'Date cannot be in the future.' });
+    if (date > currentDate) return res.status(400).json({ error: 'Date cannot be in the future.' });
     const ranges = reportRanges(date);
     const { rows } = await pool.query(
       `SELECT ${readingColumns} FROM readings WHERE user_id = $1 AND reading_date BETWEEN $2 AND $3
@@ -165,7 +169,7 @@ export function createApp({ pool, secret, timeZone = 'Asia/Kolkata' }) {
       Object.entries(ranges).map(([key, range]) => [key, summarize(rows, range)]),
     );
     reports.daily.readings = rows.filter(row => row.date === date);
-    res.json({ ...reports, today: today() });
+    res.json({ ...reports, today: currentDate });
   });
 
   api.use((_req, res) => res.status(404).json({ error: 'API route not found.' }));

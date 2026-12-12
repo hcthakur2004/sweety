@@ -21,7 +21,7 @@ async function call(path, { method = 'GET', token, data } = {}) {
   const headers = { 'Content-Type': 'application/json' };
   if (token) headers.Authorization = `Bearer ${token}`;
   const response = await fetch(base + '/api' + path, { method, headers, body: JSON.stringify(data) });
-  return { status: response.status, body: response.status === 204 ? null : await response.json() };
+  return { status: response.status, body: response.status === 204 ? null : await response.json(), headers: response.headers };
 }
 
 async function register(email) {
@@ -40,7 +40,7 @@ before(async () => {
   assert.ok(url, 'Set TEST_DATABASE_URL to run integration tests.');
   admin = new pg.Pool({ connectionString: url });
   await admin.query(`CREATE SCHEMA ${schema}`);
-  pool = new pg.Pool({ connectionString: url, options: `-c search_path=${schema}` });
+  pool = new pg.Pool({ connectionString: url, options: `-c search_path=${schema} -c DateStyle=SQL,DMY` });
   await setup(pool);
   server = await new Promise(resolve => {
     const listener = createApp({ pool, secret }).listen(0, '127.0.0.1', () => resolve(listener));
@@ -70,7 +70,9 @@ test('accounts hash passwords, normalize email, and protect private routes', asy
   const { rows: [user] } = await pool.query('SELECT password_hash FROM users WHERE email = $1', ['owner@example.test']);
   assert.notEqual(user.password_hash, password);
   assert.ok(await bcrypt.compare(password, user.password_hash));
-  assert.equal((await login(' OWNER@example.test ')).status, 200);
+  const signedIn = await login(' OWNER@example.test ');
+  assert.equal(signedIn.status, 200);
+  assert.equal(signedIn.headers.get('cache-control'), 'no-store');
   assert.equal((await login('owner@example.test', 'Incorrect')).status, 401);
   assert.equal((await register('OWNER@example.test')).status, 409);
   assert.equal((await call('/readings')).status, 401);
@@ -146,5 +148,37 @@ test('reports respect inclusive boundaries, leap day, rounding, and daily slot o
   const empty = (await call('/reports?date=2024-06-01', { token })).body;
   assert.deepEqual(empty.daily, {
     start: '2024-06-01', end: '2024-06-01', highest: null, lowest: null, average: null, count: 0, readings: [],
+  });
+});
+
+test('a conflicting edit preserves the original reading', async () => {
+  const date = '2024-05-21';
+  const { body: original } = await add({ date, slot: 0, value: 104 });
+  assert.equal((await add({ date, slot: 1, value: 119 })).status, 201);
+  const conflict = await call(`/readings/${original.id}`, {
+    method: 'PUT', token: owner, data: { date, slot: 1, value: 125 },
+  });
+  assert.equal(conflict.status, 409);
+  assert.match(conflict.body.error, /After breakfast/);
+  const { body } = await call(`/readings?date=${date}`, { token: owner });
+  assert.deepEqual(body.readings[0], original);
+});
+
+test('reports cross the year boundary and round decimal ties up', async () => {
+  const token = stranger;
+  assert.equal((await add({ date: '2024-12-31', slot: 0, value: 150 }, token)).status, 201);
+  for (let day = 1; day <= 5; day++) {
+    const date = `2025-01-0${day}`;
+    for (const slot of [0, 1, 2, 3]) {
+      const value = day === 5 && slot === 3 ? 101 : 100;
+      assert.equal((await add({ date, slot, value }, token)).status, 201);
+    }
+  }
+  const { body, headers } = await call('/reports?date=2025-01-05', { token });
+  assert.equal(headers.get('cache-control'), 'no-store');
+  assert.equal(body.monthToDate.average, 100.1);
+  assert.equal(body.monthToDate.count, 20);
+  assert.deepEqual(body.monthly, {
+    start: '2024-12-01', end: '2024-12-31', highest: 150, lowest: 150, average: 150, count: 1,
   });
 });
